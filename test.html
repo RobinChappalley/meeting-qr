@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Test du QR de rendez-vous</title>
+<style>
+  body { margin:0; background:#e9f0ee; color:#12302b; font:1.05rem/1.45 system-ui,sans-serif; }
+  main { max-width:34rem; margin:0 auto; padding:32px 20px; }
+  h1 { font-size:1.6rem; margin:0 0 20px; }
+  .champs { display:flex; flex-wrap:wrap; gap:16px; margin-bottom:20px; }
+  label { display:grid; gap:4px; font-weight:600; }
+  input, select { font:inherit; padding:8px 10px; border:2px solid #b9cbc6; border-radius:8px; background:#fff; color:inherit; }
+  .case { display:flex; align-items:center; gap:8px; }
+  #qr { background:#fff; border-radius:14px; padding:8px; width:320px; max-width:100%; }
+  #qr svg { display:block; width:100%; height:auto; }
+  #alerte { background:#fff3cf; border-radius:8px; padding:10px 14px; }
+  a { color:#0b6353; overflow-wrap:anywhere; }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+</head>
+<body>
+<main>
+  <h1>Scannez avec le téléphone à tester</h1>
+  <div class="champs">
+    <label>Date et heure <input id="quand" type="datetime-local"></label>
+    <label>Durée (min) <input id="duree" type="number" min="5" max="240" value="45"></label>
+    <label>Fichier de rdv <select id="ics"><option value="blob">blob: (défaut)</option><option value="data">data:</option></select></label>
+    <label class="case"><input id="reset" type="checkbox"> Oublier le choix mémorisé</label>
+  </div>
+  <p id="alerte" hidden>Page ouverte en local : le téléphone ne pourra pas suivre ce QR. Mets les fichiers sur GitHub Pages.</p>
+  <div id="qr"></div>
+  <p><a id="lien" target="_blank"></a></p>
+  <p>Aperçu sur ordinateur : <a id="iphone" target="_blank">iPhone</a> · <a id="android" target="_blank">Android</a></p>
+</main>
+<script>
+var $ = function (id) { return document.getElementById(id); };
+var d = new Date(); d.setDate(d.getDate() + 14);
+$('quand').value = d.getFullYear() + '-' + ('0' + (d.getMonth()+1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2) + 'T14:30';
+$('alerte').hidden = !/^(file:|about:)/.test(location.protocol) && !/^(localhost|127\.)/.test(location.hostname);
+function maj() {
+  if (!$('quand').value || !$('duree').checkValidity() || !$('duree').value) return;
+  var url = new URL('index.html', location.href).href + '#' + $('quand').value.replace(/\D/g, '').slice(0, 12) + '-' + $('duree').value;
+  if ($('ics').value === 'data') url += '&ics=data';
+  if ($('reset').checked) url += '&reset';
+  $('lien').href = $('lien').textContent = url;
+  $('iphone').href = url + '&os=iphone'; $('android').href = url + '&os=android';
+  if (!window.qrcode) { $('qr').textContent = 'Le QR n’a pas pu se charger (connexion internet ?).'; return; }
+  var q = qrcode(0, 'M'); q.addData(url); q.make();
+  $('qr').innerHTML = q.createSvgTag({ scalable:true, margin:16 });
+}
+document.querySelectorAll('input,select').forEach(function (n) { n.addEventListener('input', maj); });
+maj();
+</script>
+</body>
+</html>
