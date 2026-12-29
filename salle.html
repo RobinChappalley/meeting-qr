@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Salle d’attente</title>
+<!--
+  PROTOTYPE JETABLE : l'écran de la salle d'attente.
+  salle.html#202701121430-45   rdv affiché (sinon : dans 14 jours à 14:30)
+  Ajouter &google=app          QR Google qui vise l'app iPhone (googlecalendar://) au lieu du lien https
+-->
+<style>
+  * { box-sizing:border-box; }
+  body { margin:0; background:#0b6353; color:#fff; font:1.1rem/1.35 system-ui,-apple-system,Roboto,sans-serif; }
+  main { max-width:62rem; margin:0 auto; min-height:100vh; padding:16px; display:grid; gap:16px; align-content:center; justify-items:center; }
+  .quand { text-align:center; }
+  #jour { font-size:1.4rem; font-weight:600; } #jour::first-letter { text-transform:uppercase; }
+  #heure { font-size:3.2rem; line-height:1.05; font-weight:700; font-variant-numeric:tabular-nums; }
+  #qr { background:#fff; border-radius:14px; width:min(100%,300px); aspect-ratio:1; padding:4px; color:#12302b; }
+  #qr svg { display:block; width:100%; height:100%; }
+  .aide { width:100%; max-width:26rem; }
+  .choix { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; background:#084a3e; border-radius:14px; padding:4px; margin-bottom:14px; }
+  .choix button { font:inherit; font-weight:600; line-height:1.15; color:#fff; background:none; border:0; border-radius:10px; min-height:56px; padding:6px; cursor:pointer; }
+  .choix button[aria-pressed=true] { background:#fff; color:#12302b; }
+  .choix button:focus-visible { outline:3px solid #ffd257; }
+  ol { margin:0; padding-left:1.5em; } li { margin-bottom:8px; } li b { font-weight:700; }
+  .fin { margin:12px 0 0; background:#ffd257; color:#12302b; border-radius:10px; padding:10px 14px; font-weight:600; }
+  @media (max-width:759px) and (max-height:760px) {
+    main { padding:8px 12px; gap:10px; } #qr { width:264px; } #jour { font-size:1.2rem; } #heure { font-size:2.4rem; }
+    .aide { font-size:1rem; } .choix { margin-bottom:8px; } .choix button { min-height:48px; } li { margin-bottom:4px; } .fin { margin-top:8px; padding:8px 12px; }
+  }
+  @media (min-width:760px) {
+    main { grid-template-columns:auto auto; column-gap:56px; padding:32px; align-items:center; }
+    .quand { grid-column:1/-1; } #qr { width:380px; } body { font-size:1.35rem; }
+    #jour { font-size:2rem; } #heure { font-size:5rem; }
+  }
+  #lieu { display:none; margin-top:12px; font-size:1.3rem; }
+  .papier #qr, .papier #etapes { display:none; } .papier #lieu { display:block; }
+  .papier #jour { font-size:clamp(2rem,9vw,4rem); line-height:1.15; } .papier #heure { font-size:clamp(5rem,25vw,10rem); }
+  .papier .aide { grid-column:1/-1; justify-self:center; }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+</head>
+<body>
+<main>
+  <div class="quand"><div id="jour"></div><div id="heure"></div><div id="lieu"></div></div>
+  <div id="qr"></div>
+  <div class="aide">
+    <div class="choix">
+      <button type="button" data-mode="telephone">Calendrier du téléphone</button>
+      <button type="button" data-mode="google">Google Agenda</button>
+      <button type="button" data-mode="papier">Autre ou papier</button>
+    </div>
+    <ol id="etapes"></ol>
+    <p class="fin" id="fin"></p>
+  </div>
+</main>
+<script>
+var CABINET = { titre:'Physiothérapie', lieu:'Rue de l’Exemple 1, 1000 Lausanne', fuseau:'Europe/Zurich' };
+var ETAPES = {
+  // Consigne Android provisoire : à vérifier sur un vrai téléphone.
+  telephone: { liste:['Visez le QR avec l’<b>appareil photo</b>, puis touchez ce qui s’affiche.', 'Touchez <b>Ajouter au calendrier</b>.', 'iPhone : ne changez rien, touchez <b>✓</b> en haut à droite.<br>Android : touchez <b>Enregistrer</b>.'],
+            fin:'iPhone : l’écran devient vide ? C’est terminé, vous pouvez fermer.' },
+  google: { liste:['Visez le QR avec l’<b>appareil photo</b>, puis touchez le <b>lien</b>.', 'Google Agenda s’ouvre avec le rendez-vous.', 'Touchez <b>Enregistrer</b>.'],
+            fin:'Vous voyez le rendez-vous dans l’agenda ? C’est terminé.' },
+  papier: { liste:[], fin:'Recopiez ce rendez-vous, ou prenez cet écran en photo.' }
+};
+var $ = function (id) { return document.getElementById(id); }, p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+var m = /^#(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)-(\d+)/.exec(location.hash), debut;
+if (m) debut = new Date(+m[1], m[2]-1, +m[3], +m[4], +m[5]);
+else { debut = new Date(); debut.setDate(debut.getDate() + 14); debut.setHours(14, 30, 0, 0); }
+var fin = new Date(+debut + (m ? +m[6] : 45) * 60000);
+
+function local(d) { return d.getFullYear() + p2(d.getMonth()+1) + p2(d.getDate()) + 'T' + p2(d.getHours()) + p2(d.getMinutes()) + '00'; }
+function utc(d) { return d.toISOString().replace(/[-:]|\.\d+/g, ''); }
+function contenu(mode) {
+  var enc = encodeURIComponent;
+  if (mode === 'google') {
+    if (/google=app/.test(location.hash)) return 'googlecalendar://render?action=TEMPLATE&text=' + enc(CABINET.titre) + '&dates=' + utc(debut) + '/' + utc(fin);
+    return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + enc(CABINET.titre) + '&dates=' + local(debut) + '/' + local(fin) +
+      '&ctz=' + CABINET.fuseau + '&location=' + enc(CABINET.lieu.replace(/’/g, "'"));
+  }
+  // Heure locale sans fuseau : évite la seconde ligne « GMT » vue sur l'iPhone. Rappel la veille.
+  var e = function (x) { return x.replace(/([\\;,])/g, '\\$1'); };
+  return ['BEGIN:VCALENDAR','VERSION:2.0','BEGIN:VEVENT','SUMMARY:' + e(CABINET.titre),'DTSTART:' + local(debut),'DTEND:' + local(fin),'LOCATION:' + e(CABINET.lieu),
+    'BEGIN:VALARM','ACTION:DISPLAY','TRIGGER:-P1D','END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
+}
+function afficher(mode) {
+  document.querySelectorAll('[data-mode]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.mode === mode); });
+  $('etapes').innerHTML = ETAPES[mode].liste.map(function (t) { return '<li>' + t + '</li>'; }).join('');
+  $('fin').textContent = ETAPES[mode].fin.replace(/ \?/g, '\u00a0?');
+  document.body.className = mode;
+  if (mode === 'papier') return;
+  if (!window.qrcode) { $('qr').textContent = 'QR non chargé : connexion internet ?'; return; }
+  qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
+  var q = qrcode(0, 'L'); q.addData(contenu(mode)); q.make();
+  $('qr').innerHTML = q.createSvgTag({ scalable:true, margin:8 });
+}
+$('jour').textContent = debut.toLocaleDateString('fr-CH', { weekday:'long', day:'numeric', month:'long' }).replace(',', '');
+$('lieu').textContent = CABINET.lieu;
+$('heure').textContent = p2(debut.getHours()) + ':' + p2(debut.getMinutes());
+document.querySelectorAll('[data-mode]').forEach(function (b) { b.onclick = function () { afficher(b.dataset.mode); }; });
+addEventListener('hashchange', function () { location.reload(); });
+afficher('telephone');
+</script>
+</body>
+</html>
