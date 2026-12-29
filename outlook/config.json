@@ -4,6 +4,6 @@
   "fuseau": "Europe/Zurich",
   "calendrier": "",
   "port": 8765,
-  "dureeAffichageSecondes": 120,
+  "dureeAffichageSecondes": 15,
   "dureeMaxRdvMinutes": 180
 }
