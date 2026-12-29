@@ -7,22 +7,38 @@
   .ok { color:#0b6353; font-weight:600; } .non { color:#a3261b; font-weight:600; }
   button { font:inherit; font-weight:600; padding:12px 18px; border-radius:10px; border:2px solid #b9cbc6; background:#fff; color:inherit; cursor:pointer; margin:0 8px 8px 0; }
   button.p { background:#0b6353; border-color:#0b6353; color:#fff; } button:disabled { opacity:.45; cursor:default; }
+  h2 { font-size:1.15rem; margin:24px 0 4px; } #ecrans { display:flex; flex-wrap:wrap; gap:16px; } #ecrans div { background:#fff; border-radius:12px; padding:10px; width:220px; text-align:center; font-size:.9rem; overflow-wrap:anywhere; } #ecrans svg { display:block; width:200px; height:200px; }
   button:focus-visible { outline:3px solid #e0a100; }
-</style></head><body><main>
+</style><script src="/qrcode.js"></script></head><body><main>
 <h1>Écran de la salle d’attente</h1>
-<div id="etat" aria-live="polite"><p id="outlook"></p><p id="affiche"></p><p id="adr"></p></div>
+<div id="etat" aria-live="polite"><p id="outlook"></p><p id="affiche"></p></div>
 <button class="p" id="masquer">Masquer maintenant</button><button id="reafficher">Réafficher le dernier</button><button id="essai">Afficher un essai</button>
+<h2>Relier l’écran</h2>
+<p id="consigne"></p>
+<div id="ecrans"></div>
 <script>
 var $ = function (i) { return document.getElementById(i); };
 function appel(m, u, f) { var x = new XMLHttpRequest(); x.open(m, u); x.timeout = 4000; if (m === 'POST') x.setRequestHeader('X-Rdv', '1');
   x.onload = function () { f(x.status === 200 ? JSON.parse(x.responseText) : null); }; x.onerror = x.ontimeout = function () { f(null); }; x.send(); }
+var dessinees = null;
+function relier(liste) {
+  if (dessinees === liste.join()) return;
+  dessinees = liste.join();
+  $('consigne').textContent = !liste.length ? 'Aucun réseau trouvé : ce PC est-il connecté ?' :
+    'Avec le téléphone de la salle d’attente, sur le même wifi, scannez ce QR' + (liste.length > 1 ? '. Si la page ne s’ouvre pas, essayez l’autre.' : '.');
+  $('ecrans').innerHTML = '';
+  liste.forEach(function (u) {
+    var q = qrcode(0, 'M'), c = document.createElement('div'); q.addData(u); q.make();
+    c.innerHTML = q.createSvgTag({ scalable:true, margin:8 }); c.appendChild(document.createTextNode(u)); $('ecrans').appendChild(c);
+  });
+}
 function maj() { appel('GET', '/infos', function (d) {
   var o = $('outlook'); $('masquer').disabled = !d || !d.affiches; $('reafficher').disabled = !d || !d.rappel; $('essai').disabled = !d;
   o.className = d && d.outlook ? 'ok' : 'non';
   o.textContent = !d ? 'Le programme ne répond pas. Redémarre l’ordinateur ou relance demarrer.ps1.' : d.outlook ? 'Relié à Outlook : ' + d.calendrier : 'En attente d’Outlook. Est-il ouvert ?';
   $('affiche').textContent = !d ? '' : d.affiches ? d.affiches + ' rendez-vous à l’écran, encore ' + d.secondes + ' s' + (d.attente ? '. Patients suivants en attente : ' + d.attente : '') : 'Rien à l’écran pour l’instant.';
   $('masquer').textContent = d && d.attente ? 'Passer au suivant' : 'Masquer maintenant';
-  $('adr').textContent = d ? 'Adresse à ouvrir sur l’écran : ' + (d.adresses.join(' ou ') || 'aucun réseau trouvé') : '';
+  if (d) relier(d.adresses);
 }); }
 ['masquer', 'reafficher', 'essai'].forEach(function (a) { $(a).onclick = function () { appel('POST', '/' + a, maj); }; });
 maj(); setInterval(maj, 1000);

@@ -33,7 +33,7 @@ Le programme lit Outlook et n'y modifie rien. Rien ne passe par internet, sauf s
    ```
 
    Le programme démarre avec Windows, et « Salle d'attente » apparaît sur le bureau.
-6. Sur le vieux téléphone (même wifi, pas le wifi « invités ») : ouvrir l'adresse indiquée dans « Salle d'attente », brancher le téléphone, désactiver la mise en veille.
+6. Sur le vieux téléphone (même wifi, pas le wifi « invités ») : scanner le QR « Relier l'écran » de la page « Salle d'attente » (sans installation : `http://localhost:8765/controle`), brancher le téléphone, désactiver la mise en veille.
 7. Réserver l'adresse IP du PC dans le routeur, sinon elle peut changer.
 
 ## Règles
