@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Salle d’attente</title>
+<!-- Écrit pour de vieux téléphones : pas de syntaxe récente, aucune ressource externe. -->
+<style>
+  * { box-sizing:border-box; }
+  body { margin:0; background:#0b6353; color:#fff; font:17px/1.35 system-ui,-apple-system,Roboto,"Segoe UI",sans-serif; }
+  .page { min-height:100vh; max-width:430px; margin:0 auto; padding:10px 12px; display:flex; flex-direction:column; justify-content:center; }
+  #accueil { text-align:center; font-size:26px; font-weight:600; padding:24px; } #accueil small { display:block; margin-top:12px; font-size:18px; font-weight:400; }
+  .quand { text-align:center; } #jour { font-size:22px; font-weight:600; } #jour::first-letter { text-transform:uppercase; }
+  #heure { font-size:44px; line-height:1.05; font-weight:700; } #lieu { display:none; margin-top:12px; font-size:21px; }
+  #qr { background:#fff; border-radius:14px; width:270px; height:270px; padding:4px; margin:10px auto; } #qr svg { display:block; width:100%; height:100%; }
+  #pages { display:flex; align-items:center; justify-content:space-between; margin:8px 0; font-weight:600; }
+  button { font:inherit; font-weight:600; line-height:1.15; color:#fff; background:none; border:0; border-radius:10px; min-height:48px; padding:6px; cursor:pointer; }
+  button:focus { outline:3px solid #ffd257; } #pages button { background:#084a3e; padding:6px 16px; } button:disabled { opacity:.4; }
+  .choix { display:flex; background:#084a3e; border-radius:14px; padding:4px; margin-bottom:10px; } .choix button { flex:1 1 0; font-size:16px; }
+  .choix .actif { background:#fff; color:#12302b; }
+  ol { margin:0; padding-left:1.4em; } li { margin-bottom:5px; }
+  .fin { margin:8px 0; background:#ffd257; color:#12302b; border-radius:10px; padding:9px 12px; font-weight:600; }
+  #termine { width:100%; border:2px solid rgba(255,255,255,.55); }
+  .papier #qr, .papier #etapes { display:none; } .papier #lieu { display:block; margin-bottom:16px; } .papier #jour { font-size:33px; } .papier #heure { font-size:92px; }
+  .cache { display:none !important; }
+  @media (max-height:760px) and (max-width:759px) {
+    body { font-size:15px; } .page { padding:6px 10px; } #jour { font-size:19px; } #heure { font-size:36px; } #qr { width:236px; height:236px; margin:6px auto; }
+    #pages { margin:4px 0; } #pages button { min-height:40px; } .choix { margin-bottom:6px; } .choix button { font-size:14px; min-height:44px; } li { margin-bottom:2px; } .fin { margin:5px 0; padding:6px 10px; } #termine { min-height:42px; }
+  }
+  @media (min-width:760px) and (min-height:600px) {
+    body { font-size:22px; } .page { max-width:960px; display:block; padding:32px; } #jour { font-size:34px; } #heure { font-size:80px; }
+    #qr { float:left; width:400px; height:400px; margin:16px 48px 0 0; } .aide { overflow:hidden; padding-top:16px; } .papier .aide { max-width:460px; margin:0 auto; } .choix button { font-size:19px; }
+  }
+</style>
+<script src="/qrcode.js"></script>
+</head>
+<body>
+<div class="page" id="accueil">Bienvenue<small>Votre prochain rendez-vous s’affichera ici.</small></div>
+<div class="page cache" id="rdv">
+  <div class="quand"><div id="jour"></div><div id="heure"></div><div id="lieu"></div></div>
+  <div id="qr"></div>
+  <div class="aide">
+    <div id="pages"><button type="button" id="avant">Précédent</button><span id="numero"></span><button type="button" id="apres">Suivant</button></div>
+    <div class="choix">
+      <button type="button" data-mode="telephone">Calendrier du téléphone</button>
+      <button type="button" data-mode="google">Google Agenda</button>
+      <button type="button" data-mode="papier">Autre ou papier</button>
+    </div>
+    <ol id="etapes"></ol>
+    <p class="fin" id="fin"></p>
+    <button type="button" id="termine">J’ai terminé</button>
+  </div>
+</div>
+<script>
+// Consigne Android provisoire : à vérifier sur un vrai téléphone.
+var AIDE = {
+  telephone: { liste:['Visez le QR avec l’<b>appareil photo</b>, puis touchez ce qui s’affiche.', 'Touchez <b>Ajouter au calendrier</b>.', 'iPhone : ne changez rien, touchez <b>✓</b> en haut à droite.<br>Android : touchez <b>Enregistrer</b>.'],
+    fin:'iPhone : l’écran devient vide\u00a0? C’est terminé, vous pouvez fermer.' },
+  google: { liste:['Visez le QR avec l’<b>appareil photo</b>, puis touchez le <b>lien</b>.', 'Google Agenda s’ouvre avec le rendez-vous.', 'Touchez <b>Enregistrer</b>.'],
+    fin:'Vous voyez le rendez-vous dans l’agenda\u00a0? C’est terminé.' },
+  papier: { liste:[], fin:'Recopiez ce rendez-vous, ou prenez cet écran en photo.' }
+};
+var JOURS = ['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
+var MOIS = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
+function $(id) { return document.getElementById(id); }
+var boutons = document.querySelectorAll('[data-mode]'), etat = null, version = null, mode = 'telephone', index = 0, dernierContact = +new Date();
+
+function compact(t) { return t.slice(0, 8) + 'T' + t.slice(8) + '00'; }
+function contenu(r) {
+  if (mode === 'google') return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(etat.titre) +
+    '&dates=' + compact(r.debut) + '/' + compact(r.fin) + '&ctz=' + etat.fuseau + '&location=' + encodeURIComponent(etat.lieu);
+  var e = function (x) { return x.replace(/([\\;,])/g, '\\$1'); };
+  return ['BEGIN:VCALENDAR','VERSION:2.0','BEGIN:VEVENT','SUMMARY:' + e(etat.titre),'DTSTART:' + compact(r.debut),'DTEND:' + compact(r.fin),'LOCATION:' + e(etat.lieu),
+    'BEGIN:VALARM','ACTION:DISPLAY','TRIGGER:-P1D','END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
+}
+function visible(id, oui) { $(id).classList[oui ? 'remove' : 'add']('cache'); }
+function dessiner() {
+  var n = etat ? etat.rdvs.length : 0;
+  visible('accueil', !n); visible('rdv', n);
+  if (!n) { $('qr').innerHTML = ''; return; }
+  var r = etat.rdvs[index], t = r.debut, d = new Date(+t.slice(0,4), t.slice(4,6) - 1, +t.slice(6,8)), i;
+  $('jour').textContent = JOURS[d.getDay()] + ' ' + (d.getDate() === 1 ? '1er' : d.getDate()) + ' ' + MOIS[d.getMonth()];
+  $('heure').textContent = t.slice(8,10) + ':' + t.slice(10,12);
+  $('lieu').textContent = etat.lieu;
+  visible('pages', n > 1); $('numero').textContent = (index + 1) + ' sur ' + n;
+  $('avant').disabled = index === 0; $('apres').disabled = index === n - 1;
+  for (i = 0; i < boutons.length; i++) boutons[i].className = boutons[i].getAttribute('data-mode') === mode ? 'actif' : '';
+  document.body.className = mode;
+  $('etapes').innerHTML = AIDE[mode].liste.length ? '<li>' + AIDE[mode].liste.join('</li><li>') + '</li>' : '';
+  $('fin').textContent = AIDE[mode].fin;
+  if (mode === 'papier') return;
+  qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
+  var q = qrcode(0, 'L'); q.addData(contenu(r)); q.make();
+  $('qr').innerHTML = q.createSvgTag({ scalable:true, margin:8 });
+}
+function lire() {
+  var x = new XMLHttpRequest(); x.open('GET', '/etat'); x.timeout = 4000;
+  x.onload = function () {
+    if (x.status !== 200) return;
+    dernierContact = +new Date(); etat = JSON.parse(x.responseText);
+    if (etat.version !== version) { version = etat.version; mode = 'telephone'; index = 0; $('accueil').firstChild.nodeValue = 'Bienvenue'; $('accueil').lastChild.textContent = 'Votre prochain rendez-vous s’affichera ici.'; dessiner(); window.scrollTo(0, 0); }
+  };
+  x.onloadend = function () {
+    // Sans nouvelles du PC, on n'affiche plus aucun rdv.
+    if (+new Date() - dernierContact > 10000 && version !== -1) { version = -1; etat = null; dessiner(); $('accueil').firstChild.nodeValue = 'Écran déconnecté'; $('accueil').lastChild.textContent = 'Demandez votre prochain rendez-vous au cabinet.'; }
+    setTimeout(lire, 1000);
+  };
+  x.send();
+}
+for (var b = 0; b < boutons.length; b++) boutons[b].onclick = function () { mode = this.getAttribute('data-mode'); dessiner(); };
+$('avant').onclick = function () { index--; dessiner(); };
+$('apres').onclick = function () { index++; dessiner(); };
+$('termine').onclick = function () { var x = new XMLHttpRequest(); x.open('POST', '/masquer'); x.setRequestHeader('X-Rdv', '1'); x.send(); };
+lire();
+</script>
+</body>
+</html>

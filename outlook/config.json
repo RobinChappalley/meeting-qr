@@ -1,0 +1,9 @@
+{
+  "titre": "Physiothérapie",
+  "lieu": "Route de Prévereges 2, 1026 Denges",
+  "fuseau": "Europe/Zurich",
+  "calendrier": "",
+  "port": 8765,
+  "dureeAffichageSecondes": 120,
+  "dureeMaxRdvMinutes": 180
+}
