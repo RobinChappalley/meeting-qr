@@ -20,7 +20,8 @@ function maj() { appel('GET', '/infos', function (d) {
   var o = $('outlook'); $('masquer').disabled = !d || !d.affiches; $('reafficher').disabled = !d || !d.rappel; $('essai').disabled = !d;
   o.className = d && d.outlook ? 'ok' : 'non';
   o.textContent = !d ? 'Le programme ne répond pas. Redémarre l’ordinateur ou relance demarrer.ps1.' : d.outlook ? 'Relié à Outlook : ' + d.calendrier : 'En attente d’Outlook. Est-il ouvert ?';
-  $('affiche').textContent = !d ? '' : d.affiches ? d.affiches + ' rendez-vous à l’écran, encore ' + d.secondes + ' s' : 'Rien à l’écran pour l’instant.';
+  $('affiche').textContent = !d ? '' : d.affiches ? d.affiches + ' rendez-vous à l’écran, encore ' + d.secondes + ' s' + (d.attente ? '. Patients suivants en attente : ' + d.attente : '') : 'Rien à l’écran pour l’instant.';
+  $('masquer').textContent = d && d.attente ? 'Passer au suivant' : 'Masquer maintenant';
   $('adr').textContent = d ? 'Adresse à ouvrir sur l’écran : ' + (d.adresses.join(' ou ') || 'aucun réseau trouvé') : '';
 }); }
 ['masquer', 'reafficher', 'essai'].forEach(function (a) { $(a).onclick = function () { appel('POST', '/' + a, maj); }; });

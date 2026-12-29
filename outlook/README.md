@@ -39,7 +39,8 @@ Le programme lit Outlook et n'y modifie rien. Rien ne passe par internet, sauf s
 ## Règles
 
 - Le QR reste 2 minutes, plus 1 minute par rdv supplémentaire, ou jusqu'à « J'ai terminé » / « Masquer maintenant ».
-- Des rdvs créés à la suite avec **exactement le même titre** sont regroupés (Précédent / Suivant). Un autre titre remplace ce qui est affiché.
+- Des rdvs créés à la suite avec **exactement le même titre** sont regroupés (Précédent / Suivant), majuscules et espaces mis à part.
+- Un rdv pour un autre patient **attend** que le premier ait touché « J'ai terminé », ou que son temps soit écoulé.
 - Ignorés : « Privé », journées entières, plus de 3 heures, rdvs passés.
 - Un rdv supprimé dans Outlook disparaît de l'écran.
 - Le titre Outlook n'est jamais affiché, envoyé ni enregistré.

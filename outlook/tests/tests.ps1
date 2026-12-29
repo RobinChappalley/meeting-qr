@@ -81,13 +81,25 @@ Verifier 'masqué ensuite' ((ConvertTo-EtatJson $e $cfg $t0.AddSeconds(211) | Co
 Restore-Rdvs $e $t0.AddSeconds(300) 120
 Verifier 'réafficher ramène les deux' $e.Rdvs.Count 2
 Show-Rdvs $e 'M. Autre' @(D 'z' '2027-01-27 10:00') $t0.AddSeconds(310) 120
-Verifier 'autre patient : remplace' (($e.Rdvs | ForEach-Object { $_.Id }) -join ',') 'z'
+Verifier 'autre patient : le premier reste à l''écran' (($e.Rdvs | ForEach-Object { $_.Id }) -join ',') 'y,x'
+Verifier 'le suivant attend' $e.Attente.Count 1
+Show-Rdvs $e 'm.  autre ' @(D 'z2' '2027-02-03 10:00') $t0.AddSeconds(312) 120
+Verifier 'le patient en attente est regroupé aussi, malgré casse et espaces' "$($e.Attente.Count)/$($e.Attente[0].Rdvs.Count)" '1/2'
+Show-Rdvs $e 'mme secret' @(D 'w' '2027-02-09 10:00') $t0.AddSeconds(313) 120
+Verifier 'le patient affiché peut encore recevoir un rdv' $e.Rdvs.Count 3
+$g = $e.Groupe; Hide-Rdvs $e; Update-Ecran $e $t0.AddSeconds(315) 120
+Verifier 'terminé : le suivant passe' (($e.Rdvs | ForEach-Object { $_.Id }) -join ',') 'z,z2'
+Verifier 'c''est un nouveau groupe' ($e.Groupe - $g) 1
+Verifier 'avec son temps complet' ($e.Fin - $t0).TotalSeconds 495
+$e.Rdvs = @($e.Rdvs[0])
 Show-Rdvs $e 'M. Autre' @(D 'z' '2027-01-28 11:00') $t0.AddSeconds(320) 120
 Verifier 'rdv corrigé : une seule date, la nouvelle' (($e.Rdvs | ForEach-Object { '{0:ddHH}' -f $_.Debut }) -join ',') '2811'
 Verifier 'un seul rdv reste une liste en JSON' ((ConvertTo-EtatJson $e $cfg $t0.AddSeconds(321)) -match '"rdvs":\[\{') 'True'
-Show-Rdvs $e '' @(D 'v1' '2027-01-28 11:00') $t0.AddSeconds(330) 120
+Hide-Rdvs $e; Show-Rdvs $e '' @(D 'v1' '2027-01-28 11:00') $t0.AddSeconds(330) 120
 Show-Rdvs $e '' @(D 'v2' '2027-01-29 11:00') $t0.AddSeconds(331) 120
-Verifier 'sans titre : jamais regroupés' $e.Rdvs.Count 1
+Verifier 'sans titre : jamais regroupés' "$($e.Rdvs.Count)/$($e.Attente.Count)" '1/1'
+[void](ConvertTo-EtatJson $e $cfg $t0.AddSeconds(451))
+Verifier 'temps écoulé : le suivant passe' $e.Rdvs[0].Id 'v2'
 
 $session = [pscustomobject]@{ R = $null }
 $session | Add-Member ScriptMethod GetItemFromID { param($id) $this.R }
@@ -95,6 +107,7 @@ $session.R = [pscustomobject]@{ Sensitivity = 0; Parent = [pscustomobject]@{ Ent
 Remove-Annules $e $session $c; Verifier 'rdv toujours là : reste affiché' $e.Rdvs.Count 1
 $session.R = [pscustomobject]@{ Sensitivity = 0; Parent = [pscustomobject]@{ EntryID = 'corbeille' } }
 Remove-Annules $e $session $c; Verifier 'rdv supprimé : retiré de l''écran' $e.Rdvs.Count 0
+$e.Attente = @(@{ Titre = 'Q'; Rdvs = @(D 'q' '2027-02-09 10:00') }); Remove-Annules $e $session $c; Verifier 'et de la file d''attente' $e.Attente.Count 0
 Verifier 'et impossible à réafficher' ($null -eq $e.Dernier) 'True'
 
 function Code($req, $local) { ([Text.Encoding]::UTF8.GetString((Get-Reponse $req $local $e $cfg (Join-Path $PSScriptRoot '..') $t0)) -split ' ')[1] }

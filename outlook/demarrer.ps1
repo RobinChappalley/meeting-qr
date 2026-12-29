@@ -46,9 +46,9 @@ while ($true) {
             } else {
                 foreach ($n in (Get-Nouveautes $outlook.Dossier $suivi (Get-Date) $config.dureeMaxRdvMinutes)) {
                     Show-Rdvs $etat $n.Titre $n.Rdvs (Get-Date) $config.dureeAffichageSecondes
-                    Write-Journal "Nouveau rdv ou rdv déplacé : $($n.Rdvs.Count) date(s) à l'écran."
+                    Write-Journal "Nouveau rdv ou rdv déplacé : $($n.Rdvs.Count) date(s), $($etat.Attente.Count) patient(s) en attente."
                 }
-                if ($etat.Rdvs.Count) { Remove-Annules $etat $outlook.Session $outlook.Dossier }
+                if ($etat.Rdvs.Count -or $etat.Attente.Count) { Remove-Annules $etat $outlook.Session $outlook.Dossier }
             }
             $derniereErreur = ''; $echecs = 0; $etat.Outlook = $null -ne $outlook
         } catch {

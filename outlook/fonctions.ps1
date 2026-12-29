@@ -101,26 +101,25 @@ function Get-Nouveautes($Dossier, $Suivi, [datetime]$Maintenant, [int]$DureeMax)
 
 # ---------- Ce que montre l'écran ----------
 
-function New-Etat { @{ Version = 1; Rdvs = @(); Titre = ''; Fin = [datetime]::MinValue; Dernier = $null; Outlook = $false; Calendrier = '' } }
+# Un « groupe » = les rdvs d'un même patient (même titre dans Outlook). Un seul groupe est
+# à l'écran ; les suivants attendent leur tour dans Attente.
+function New-Etat { @{ Version = 1; Groupe = 0; Rdvs = @(); Titre = ''; Fin = [datetime]::MinValue; Attente = @(); Dernier = $null; Outlook = $false; Calendrier = '' } }
 
 function Set-Duree($Etat, [datetime]$Maintenant, [int]$Duree) {
     # Une minute de plus par rdv supplémentaire à scanner.
     $Etat.Fin = $Maintenant.AddSeconds($Duree + 60 * ($Etat.Rdvs.Count - 1))
+    $Etat.Dernier = @{ Titre = $Etat.Titre; Rdvs = $Etat.Rdvs }
     $Etat.Version++
 }
 
-function Show-Rdvs($Etat, [string]$Titre, $Rdvs, [datetime]$Maintenant, [int]$Duree) {
-    $ids = @($Rdvs | ForEach-Object { $_.Id })
-    $visible = $Etat.Rdvs.Count -gt 0 -and $Maintenant -lt $Etat.Fin
-    $deplace = $visible -and @($Etat.Rdvs | Where-Object { $ids -contains $_.Id }).Count -gt 0
-    $garde = @()
-    if ($visible -and ($deplace -or ($Titre -and $Titre -ceq $Etat.Titre))) {
-        $garde = @($Etat.Rdvs | Where-Object { $ids -notcontains $_.Id })
-    }
-    $Etat.Rdvs = @(@($garde) + @($Rdvs) | Sort-Object { $_.Debut })
-    $Etat.Titre = $Titre
-    $Etat.Dernier = @{ Titre = $Titre; Rdvs = $Etat.Rdvs }
-    Set-Duree $Etat $Maintenant $Duree
+# Ajoute des rdvs à une liste ; un rdv déplacé remplace son ancienne date.
+function Join-Rdvs($Anciens, $Nouveaux) {
+    $ids = @($Nouveaux | ForEach-Object { $_.Id })
+    , @(@($Anciens | Where-Object { $null -ne $_ -and $ids -notcontains $_.Id }) + @($Nouveaux) | Sort-Object { $_.Debut })
+}
+
+function Test-MemePatient($Groupe, [string]$Titre, $Ids) {
+    ($Titre -and $Titre -eq $Groupe.Titre) -or @($Groupe.Rdvs | Where-Object { $Ids -contains $_.Id }).Count -gt 0
 }
 
 function Hide-Rdvs($Etat) {
@@ -128,41 +127,74 @@ function Hide-Rdvs($Etat) {
     $Etat.Rdvs = @(); $Etat.Titre = ''; $Etat.Fin = [datetime]::MinValue
 }
 
-function Restore-Rdvs($Etat, [datetime]$Maintenant, [int]$Duree) {
-    if ($null -eq $Etat.Dernier) { return }
-    $r = @($Etat.Dernier.Rdvs | Where-Object { $_.Debut -gt $Maintenant })
-    if (-not $r.Count) { return }
-    $Etat.Rdvs = $r; $Etat.Titre = $Etat.Dernier.Titre
-    Set-Duree $Etat $Maintenant $Duree
-}
-
-# Retire de l'écran un rdv supprimé dans Outlook ou passé en « Privé ».
-function Remove-Annules($Etat, $Session, $Dossier) {
-    $idDossier = $Dossier.EntryID
-    foreach ($id in @($Etat.Rdvs | ForEach-Object { $_.Id } | Select-Object -Unique)) {
-        if ($id -eq 'essai') { continue }
-        $retirer = $false; $i = $null; $parent = $null
-        try {
-            $i = $Session.GetItemFromID($id)
-            $parent = $i.Parent
-            $retirer = $i.Sensitivity -ne 0 -or $parent.EntryID -ne $idDossier
-        } catch {
-            $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
-            if ($e.HResult -ne -2147221233) { throw }   # 0x8004010F : introuvable, donc supprimé
-            $retirer = $true
-        } finally { Clear-Com $parent; Clear-Com $i }
-        if ($retirer) {
-            $Etat.Rdvs = @($Etat.Rdvs | Where-Object { $_.Id -ne $id })
-            $Etat.Dernier = if ($Etat.Rdvs.Count) { @{ Titre = $Etat.Titre; Rdvs = $Etat.Rdvs } } else { $null }
-            $Etat.Version++
-        }
+# Retire ce qui est expiré, puis fait passer le groupe suivant.
+function Update-Ecran($Etat, [datetime]$Maintenant, [int]$Duree) {
+    if ($Etat.Rdvs.Count -and $Maintenant -ge $Etat.Fin) { Hide-Rdvs $Etat }
+    while (-not $Etat.Rdvs.Count -and $Etat.Attente.Count) {
+        $g = $Etat.Attente[0]
+        $Etat.Attente = @($Etat.Attente | Select-Object -Skip 1)
+        $r = @($g.Rdvs | Where-Object { $_.Debut -gt $Maintenant })
+        if ($r.Count) { $Etat.Rdvs = $r; $Etat.Titre = $g.Titre; $Etat.Groupe++; Set-Duree $Etat $Maintenant $Duree }
     }
 }
 
+function Show-Rdvs($Etat, [string]$Titre, $Rdvs, [datetime]$Maintenant, [int]$Duree) {
+    $Titre = ($Titre -replace '\s+', ' ').Trim()
+    $ids = @($Rdvs | ForEach-Object { $_.Id })
+    Update-Ecran $Etat $Maintenant $Duree
+    if ($Etat.Rdvs.Count -and (Test-MemePatient $Etat $Titre $ids)) {
+        $Etat.Rdvs = Join-Rdvs $Etat.Rdvs $Rdvs
+        Set-Duree $Etat $Maintenant $Duree
+        return
+    }
+    foreach ($g in $Etat.Attente) {
+        if (Test-MemePatient $g $Titre $ids) { $g.Rdvs = Join-Rdvs $g.Rdvs $Rdvs; return }
+    }
+    $Etat.Attente = @($Etat.Attente) + @(@{ Titre = $Titre; Rdvs = @($Rdvs) })
+    Update-Ecran $Etat $Maintenant $Duree
+}
+
+function Restore-Rdvs($Etat, [datetime]$Maintenant, [int]$Duree) {
+    if ($null -eq $Etat.Dernier) { return }
+    if ($Etat.Rdvs.Count) { return }
+    $r = @($Etat.Dernier.Rdvs | Where-Object { $_.Debut -gt $Maintenant })
+    if (-not $r.Count) { return }
+    $Etat.Rdvs = $r; $Etat.Titre = $Etat.Dernier.Titre; $Etat.Groupe++
+    Set-Duree $Etat $Maintenant $Duree
+}
+
+# Le rdv a-t-il été supprimé dans Outlook, ou passé en « Privé » ?
+function Test-Annule([string]$Id, $Session, [string]$IdDossier) {
+    if ($Id -eq 'essai') { return $false }
+    $i = $null; $parent = $null
+    try {
+        $i = $Session.GetItemFromID($Id)
+        $parent = $i.Parent
+        return ($i.Sensitivity -ne 0 -or $parent.EntryID -ne $IdDossier)
+    } catch {
+        $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
+        if ($e.HResult -ne -2147221233) { throw }   # 0x8004010F : introuvable, donc supprimé
+        return $true
+    } finally { Clear-Com $parent; Clear-Com $i }
+}
+
+# Retire ces rdvs de l'écran et de la file d'attente.
+function Remove-Annules($Etat, $Session, $Dossier) {
+    $idDossier = $Dossier.EntryID
+    $groupes = @($Etat) + @($Etat.Attente)
+    $ids = @($groupes | ForEach-Object { $_.Rdvs } | Where-Object { $null -ne $_ } | ForEach-Object { $_.Id } | Select-Object -Unique)
+    $annules = @($ids | Where-Object { Test-Annule $_ $Session $idDossier })
+    if (-not $annules.Count) { return }
+    foreach ($g in $groupes) { $g.Rdvs = @($g.Rdvs | Where-Object { $annules -notcontains $_.Id }) }
+    $Etat.Attente = @($Etat.Attente | Where-Object { $_.Rdvs.Count })
+    $Etat.Dernier = if ($Etat.Rdvs.Count) { @{ Titre = $Etat.Titre; Rdvs = $Etat.Rdvs } } else { $null }
+    $Etat.Version++
+}
+
 function ConvertTo-EtatJson($Etat, $Config, [datetime]$Maintenant) {
-    if ($Etat.Rdvs.Count -and $Maintenant -ge $Etat.Fin) { Hide-Rdvs $Etat }
+    Update-Ecran $Etat $Maintenant $Config.dureeAffichageSecondes
     $rdvs = @($Etat.Rdvs | ForEach-Object { [ordered]@{ debut = '{0:yyyyMMddHHmm}' -f $_.Debut; fin = '{0:yyyyMMddHHmm}' -f $_.Fin } })
-    [ordered]@{ version = $Etat.Version; titre = $Config.titre; lieu = $Config.lieu; fuseau = $Config.fuseau; rdvs = $rdvs } |
+    [ordered]@{ version = $Etat.Version; groupe = $Etat.Groupe; titre = $Config.titre; lieu = $Config.lieu; fuseau = $Config.fuseau; rdvs = $rdvs } |
         ConvertTo-Json -Depth 4 -Compress
 }
 
@@ -194,9 +226,10 @@ function Get-Reponse([string]$Requete, [bool]$DepuisCePc, $Etat, $Config, [strin
     if ($DepuisCePc) {
         if ($route -eq 'GET /controle') { return , (& $page 'controle.html' 'text/html') }
         if ($route -eq 'GET /infos') {
+            Update-Ecran $Etat $Maintenant $duree
             $reste = if ($Etat.Rdvs.Count -and $Etat.Fin -gt $Maintenant) { [int]($Etat.Fin - $Maintenant).TotalSeconds } else { 0 }
             $j = [ordered]@{ outlook = $Etat.Outlook; calendrier = $Etat.Calendrier; affiches = $Etat.Rdvs.Count
-                secondes = $reste; rappel = ($null -ne $Etat.Dernier); adresses = @(Get-Adresses $Config.port) }
+                secondes = $reste; attente = $Etat.Attente.Count; rappel = ($null -ne $Etat.Dernier -and -not $Etat.Rdvs.Count); adresses = @(Get-Adresses $Config.port) }
             return , (New-Reponse 200 'application/json' $utf8.GetBytes(($j | ConvertTo-Json -Compress)))
         }
         if ($route -eq 'POST /reafficher' -and $action) { Restore-Rdvs $Etat $Maintenant $duree; return , (& $ok) }

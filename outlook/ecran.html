@@ -97,8 +97,13 @@ function lire() {
   var x = new XMLHttpRequest(); x.open('GET', '/etat'); x.timeout = 4000;
   x.onload = function () {
     if (x.status !== 200) return;
-    dernierContact = +new Date(); etat = JSON.parse(x.responseText);
-    if (etat.version !== version) { version = etat.version; mode = 'telephone'; index = 0; $('accueil').firstChild.nodeValue = 'Bienvenue'; $('accueil').lastChild.textContent = 'Votre prochain rendez-vous s’affichera ici.'; dessiner(); window.scrollTo(0, 0); }
+    dernierContact = +new Date(); var avant = etat; etat = JSON.parse(x.responseText);
+    if (etat.version !== version) {
+      // Même patient : on garde son choix et le rdv qu'il est en train de scanner.
+      var vu = avant && avant.groupe === etat.groupe && avant.rdvs[index] ? avant.rdvs[index].debut : null, nouveau = vu === null, k;
+      version = etat.version; index = 0;
+      if (nouveau) mode = 'telephone'; else for (k = 0; k < etat.rdvs.length; k++) if (etat.rdvs[k].debut === vu) index = k;
+      $('accueil').firstChild.nodeValue = 'Bienvenue'; $('accueil').lastChild.textContent = 'Votre prochain rendez-vous s’affichera ici.'; dessiner(); if (nouveau) window.scrollTo(0, 0); }
   };
   x.onloadend = function () {
     // Sans nouvelles du PC, on n'affiche plus aucun rdv.
