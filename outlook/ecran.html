@@ -32,7 +32,7 @@
     #qr { float:left; width:400px; height:400px; margin:16px 48px 0 0; } .aide { overflow:hidden; padding-top:16px; } .papier .aide { max-width:460px; margin:0 auto; } .choix button { font-size:19px; }
   }
 </style>
-<script src="/qrcode.js"></script>
+<script src="qrcode.js"></script>
 </head>
 <body>
 <div class="page" id="accueil">Bienvenue<small>Votre prochain rendez-vous s’affichera ici.</small></div>
@@ -93,6 +93,14 @@ function dessiner() {
   var q = qrcode(0, 'L'); q.addData(contenu(r)); q.make();
   $('qr').innerHTML = q.createSvgTag({ scalable:true, margin:8 });
 }
+// ecran.html?demo : page d'essai publique, sans PC ni Outlook. Un rdv fictif, demain à 14:30.
+var DEMO = /[?&]demo\b/.test(location.search);
+function demo() {
+  var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; }; d.setDate(d.getDate() + 1);
+  var j = d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate());
+  etat = { titre:'Physiothérapie (essai)', lieu:'Rue de l\'Exemple 1, 1000 Lausanne', fuseau:'Europe/Zurich', rdvs:[{ debut:j + '1430', fin:j + '1515' }] };
+  dessiner();
+}
 function lire() {
   var x = new XMLHttpRequest(); x.open('GET', '/etat'); x.timeout = 4000;
   x.onload = function () {
@@ -115,8 +123,10 @@ function lire() {
 for (var b = 0; b < boutons.length; b++) boutons[b].onclick = function () { mode = this.getAttribute('data-mode'); dessiner(); };
 $('avant').onclick = function () { index--; dessiner(); };
 $('apres').onclick = function () { index++; dessiner(); };
-$('termine').onclick = function () { var x = new XMLHttpRequest(); x.open('POST', '/masquer'); x.setRequestHeader('X-Rdv', '1'); x.send(); };
-lire();
+$('termine').onclick = function () {
+  if (DEMO) { etat = null; dessiner(); $('accueil').firstChild.nodeValue = 'Merci !'; $('accueil').lastChild.textContent = 'Au cabinet, l’écran serait prêt pour le patient suivant.'; return; }
+  var x = new XMLHttpRequest(); x.open('POST', '/masquer'); x.setRequestHeader('X-Rdv', '1'); x.send(); };
+if (DEMO) demo(); else lire();
 </script>
 </body>
 </html>
